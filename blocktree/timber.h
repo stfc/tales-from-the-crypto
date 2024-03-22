@@ -57,7 +57,11 @@ void init(struct blocktree_t *);
 
 //! Look up a leaf node by index number
 // @return node if found, null if not
-struct node_t *lookup(struct blocktree_t *, index_t);
+struct node_t const *lookup(struct blocktree_t const*, index_t);
+
+
+//! Reverse look up index of a leaf node
+index_t rlookup(struct blocktree_t const *, struct node_t const *);
 
 
 //! Add a leaf node to the index table in the blocktree
@@ -102,8 +106,11 @@ void cksum_tree(struct blocktree_t *);
 //! The other main function - create the tree from an array of strings
 void make_tree(struct array_t const *, struct blocktree_t *);
 
+//! Print a single node
+void print_node(FILE *, struct node_t const *);
+
 //! Print a tree to a file with indentation by tabs
-void print_tree(FILE *, struct blocktree_t *);
+void print_tree(FILE *, struct blocktree_t const *);
 
 //! Read a file into a tree, returning zero upon success (if not, it will have printed an error message)
 int read_file(FILE *, struct blocktree_t *);
@@ -114,7 +121,8 @@ void grow_tree(struct blocktree_t *, char const *);
 //! Write an audit path for a leaf node to a file
 void audit_path(struct blocktree_t *, index_t, FILE *);
 
-//! 
+//! Write a consistency proof to a file
+void consistency_proof(struct blocktree_t const *, index_t, FILE *);
 
 //! @}
 //! \defgroup array ``Array Functions''

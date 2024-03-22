@@ -39,7 +39,7 @@ main(int argc, char **argv)
 	print_tree(stdout, &bt);
     }
 
-    dump_leaves(&bt, stdout);
+    consistency_proof(&bt, 3, stdout);
     fflush(stdout);
 
     free_tree(&bt);
