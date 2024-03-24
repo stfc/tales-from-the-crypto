@@ -1,6 +1,7 @@
 #include "timber.h"
 
 #include <string.h>
+#include <stdlib.h>
 // Memory requirements should not be excessive, so we 'assert' on
 // mallocs (which means program will die if we run out of memory)
 #include <assert.h>
@@ -10,38 +11,119 @@
 #include <zlib.h>
 
 
+struct cmd {
+    char str[7];
+    /** type variable indicates arguments taken.
+     * 0 no argument
+     * 1 string
+     * 2 integer
+     * 3 integer sequence
+     */
+    char type;
+};
+
+/** Commands.
+ * Those requiring arguments are born with the extra space
+ */
+struct cmd cmds[] = {
+    {"add ", 1},
+    {"save ", 1},
+    {"load ", 1},
+    {"prove ", 2},
+    {"audit ", 2},
+    {"list ", 3},
+    {"reset", 0},
+    {"help", 0},
+    {"quit", 0},
+    {"", 0}			/* end */
+};
+
+
+int dispatch(char const *);
+int dispatch0(char const *);
+int dispatch1(char const *, char const *);
+int dispatch2(char const *, unsigned long);
+int dispatch3(char const *, unsigned long, unsigned long);
+
+
 int
 main(int argc, char **argv)
 {
     struct blocktree_t bt;
     init(&bt);
 
-    FILE *fp;
-    int ret;
+    return dispatch("save foo");
+}
 
-    if(argc != 2) {
-	fprintf(stderr, "Usage: %s <filename>, file containing list of words to read and turn into a tree\n", argv[0]);
-	return 1;
+
+int
+dispatch(char const *cmdline)
+{
+    struct cmd const *c;
+    size_t len = strlen(cmdline);
+    unsigned long lo, hi;
+    for( c = cmds; *(c->str); ++c ) {
+	size_t base = strlen(c->str);
+	if(base <= len && !strncmp(cmdline, c->str, base)) {
+	    char const *arg = cmdline+base;
+	    switch(c->type) {
+	    case 0:
+		if(*arg)
+		    fprintf(stderr, "E001 unexpected argument ignored for %s\n", c->str);
+		return dispatch0(c->str);
+	    case 1:
+		if(!*arg) {
+		    fprintf(stderr, "E002 expected argument for %s\n", c->str);
+		    return 1;
+		}
+		return dispatch1(c->str, arg);
+	    case 3:
+		if(sscanf(arg, "%lu-%lu", &lo, &hi) == 2) {
+		    if(lo > hi) {
+			fputs("E003 intervals must be low to high\n", stderr);
+			return 1;
+		    }
+		    return dispatch3(c->str, lo, hi);
+		}
+		/* Fall through */
+	    case 2:
+		if(sscanf(arg, "%lu", &lo) == 1)
+		    return dispatch2(c->str, lo);
+		break;
+	    }
+	    fputs("E004 cannot parse command\n", stderr);
+	    return 1;
+	}
     }
+    fputs("E005 unknown command\n", stderr);
+    return 1;
+}
 
-    fp = fopen(argv[1], "r");
-    if(!fp) {
-	fprintf(stderr, "Failed to open \"%s\" for reading: %s\n", argv[1], strerror(errno));
-	return 1;
-    }
 
-    ret = read_file(fp, &bt);
-    fclose(fp);
+int
+dispatch0(char const *cmd)
+{
+    return 1;
+}
 
-    if(!ret) {
-	cksum_tree(&bt);
 
-	print_tree(stdout, &bt);
-    }
+int
+dispatch1(char const *cmd, char const *payload)
+{
+    fprintf(stderr, "%s(%s)\n", cmd, payload);
+    return 1;
+}
 
-    consistency_proof(&bt, 3, stdout);
-    fflush(stdout);
 
-    free_tree(&bt);
-    return 0;
+int
+dispatch2(char const *cmd, unsigned long arg)
+{
+    return 1;
+}
+
+
+int
+dispatch3(char const *cmd, unsigned long lo, unsigned long hi)
+{
+    return 1;
 }
