@@ -42,7 +42,6 @@
 // mallocs (which means program will die if we run out of memory)
 #include <assert.h>
 #include <errno.h>
-#include <stdbool.h>
 #include <sys/types.h>
 // For the adler sum utility
 #include <zlib.h>
@@ -118,6 +117,7 @@ alloc_node()
     assert(p);
     p->left = NULL;
     p->right = NULL;
+    p->parent = NULL;
     p->base = p->elength = '\0';
     p->entry[0] = '\0';
     p->cksum = 0;
@@ -269,9 +269,11 @@ make_tree_sub(struct blocktree_t *tree, struct array_t const *a, struct node_t *
     }
     cut = lower + make_tree_cut(upper-lower);
     node->left = alloc_node();
+    node->left->parent = node;
     make_tree_sub(tree, a, node->left, lower, cut);
     if(cut < upper) {
 	node->right = alloc_node();
+	node->right->parent = node;
 	make_tree_sub(tree, a, node->right, cut, upper);
     }
 }
@@ -292,11 +294,23 @@ make_tree(struct array_t const *a, struct blocktree_t *tree)
     cut = make_tree_cut(get_array_size(a));
     // Left subtree
     tree->root->left = alloc_node();
+    tree->root->left->parent = tree->root;
     make_tree_sub(tree, a, tree->root->left, 0, cut);
     if(cut < get_array_size(a)) {
 	tree->root->right = alloc_node();
+	tree->root->right->parent = tree->root;
 	make_tree_sub(tree, a, tree->root->right, cut, get_array_size(a));
     }
+}
+
+
+void
+grow_tree(struct blocktree_t *tree, char const *payload)
+{
+    struct node_t *new = alloc_node();
+    /* Find a place to hook into the tree */
+    struct node_t *p = tree->leaf_index[tree->next-1];
+
 }
 
 
@@ -354,10 +368,6 @@ latest_leaf(struct node_t const *node)
     // Right subtree might be null in which case the leaf will be in the left
     return latest_leaf(node->right ? node->right : node->left);
 }
-
-
-
-
 
 
 struct node_t const *
@@ -434,6 +444,68 @@ consistency_proof(struct blocktree_t const *tree, index_t m, FILE *fp)
 
 
 void
+audit_path(struct blocktree_t *, index_t, FILE *)
+{
+    fputs("audit path not implemented yet\n", stderr);
+}
+
+
+void
+validate_sub(struct node_t const *current, struct blocktree_t const *tree,
+	     index_t *node, index_t *leaf, FILE *err, bool debug, bool *retval)
+{
+    struct node_t const *left = current->left, *right = current->right;
+    if(left) {
+	// Left node's parent should be current node
+	if(left->parent != current) {
+	    fprintf(err, "Node %0lu left parent link wrong\n", *node);
+	    *retval = false;
+	}
+	++*node;
+	validate_sub(left, tree, node, leaf, err, debug, retval);
+	if(right) {
+	    if(right->parent != current) {
+		fprintf(err, "Node %0lu left parent link wrong\n", *node);
+		*retval = false;
+	    }
+	    ++*node;
+	    validate_sub(right, tree, node, leaf, err, debug, retval);
+	}
+	return;
+    }
+    if(right) {
+	fprintf(err, "Node %lu has NULL left but non-NULL right subtree\n", *node);
+	*retval = false;
+	if(right->parent != current)
+	    fprintf(err, "Node %lu right subtree moreover has incorrect parent\n", *node);
+	return;
+    }
+    // Here, left and right are both NULL, i.e. this is a leaf node
+    if(tree->leaf_index[*leaf] != current) {
+	fprintf(err, "Node %lu leaf mismatch\n", *node);
+	*retval = false;
+    }
+    ++*leaf;
+}
+
+
+bool
+validate(struct blocktree_t const *tree, FILE *err, bool debug)
+{
+    bool retval = true;
+    // Node global count
+    index_t node = 0;
+    index_t leaf = 0;
+    validate_sub(tree->root, tree, &node, &leaf, err, debug, &retval);
+    if(leaf != tree->next) {
+	fprintf(err, "Expected %lu leaves, counted %lu\n", tree->next, leaf);
+	return false;
+    }
+    return retval;
+}
+
+
+void
 init_array(struct array_t *a)
 {
     a->stuff = (char const **)malloc(1024 * sizeof(char const *));
@@ -489,6 +561,44 @@ get_array_entry(struct array_t const *a, size_t k)
 	return NULL;
     }
     return (a->stuff)[k];
+}
+
+
+void
+load_tree(struct blocktree_t *tree, char const *filename)
+{
+    if(strchr(filename, '/'))
+	fputs("E013 slashes not allowed in file paths for security reasons\n", stdout);
+    FILE *fp = fopen(filename, "r");
+    if(!fp) {
+	fprintf(stderr, "E014 file error: %s\n", strerror(errno));
+	return;
+    }
+    if(read_file(fp, tree))
+	fputs("E015 read error\n", stdout);
+}
+
+
+void
+save_tree(struct blocktree_t const *tree, char const *filename)
+{
+    unsigned long i;
+    if(strchr(filename, '/'))
+	fputs("E016 slashes not allowed in file paths for security reasons\n", stdout);
+    FILE *fp = fopen(filename, "w");
+    if(!fp) {
+	fprintf(stderr, "E017 file error: %s\n", strerror(errno));
+	return;
+    }
+    for(i = 0; i < tree->next; ++i) {
+	struct node_t const *current = tree->leaf_index[i];
+	char buf[16];
+	memcpy(buf, current->entry, current->elength);
+	buf[(unsigned int)current->elength] = '\0';
+	// For now we just print the payload string
+	fprintf(fp, "%s\n", buf);
+    }
+    fclose(fp);
 }
 
 
