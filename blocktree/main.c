@@ -140,7 +140,7 @@ dispatch0(struct blocktree_t *bt, char const *cmd)
 int
 dispatch1(struct blocktree_t *bt, char const *cmd, char const *payload)
 {
-    // add, save, load
+    // add, save, load, list1
     switch(*cmd) {
     case 'a':
 	grow_tree(bt, payload);
@@ -149,7 +149,25 @@ dispatch1(struct blocktree_t *bt, char const *cmd, char const *payload)
 	save_tree(bt, payload);
 	break;
     case 'l':
-	load_tree(bt, payload);
+	if(strncmp(cmd, "load", 4) == 0) {
+	    load_tree(bt, payload);
+	    cksum_tree(bt);
+	} else {
+	    char *endptr;
+	    index_t i = strtoul(payload, &endptr, 0);
+	    if(i == ULONG_MAX) {
+		fprintf(stdout, "E081 parse error %s\n", strerror(errno));
+		return 1;
+	    }
+	    if(*endptr != '\0') {
+		fprintf(stderr, "W082 extra characters after %lu ignored\n", i);
+	    }
+	    if(i >= bt->next) {
+		fprintf(stdout, "E083 list out of range %lu (max is %lu)\n", i, bt->next-1);
+		return 1;
+	    }
+	    print_node(stdout, bt->leaf_index[i]);
+	}
     }
     return 1;
 }
